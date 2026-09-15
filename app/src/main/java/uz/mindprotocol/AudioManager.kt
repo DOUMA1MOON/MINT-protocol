@@ -6,66 +6,116 @@ import android.media.MediaPlayer
 import android.media.SoundPool
 
 class GameAudioManager(private val context: Context) {
+
     var musicEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) pauseMusic() else resumeMusic()
+        }
+
     var sfxEnabled: Boolean = true
-    private var musicVolume = 0.16f
-    private var sfxVolume = 0.65f
-    private var music: MediaPlayer? = null
+
+    private var musicVolume: Float = 1f
+    private var sfxVolume: Float = 1f
+
+    private var mediaPlayer: MediaPlayer? = null
     private var soundPool: SoundPool? = null
-    private val sounds = mutableMapOf<Int, Int>()
+    private val soundIds = mutableMapOf<Int, Int>()
+    private var initialized = false
 
     fun init() {
-        if (soundPool != null) return
+        if (initialized) return
+
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
         soundPool = SoundPool.Builder()
             .setMaxStreams(6)
-            .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()).build()
-        listOf(
-            R.raw.sfx_click, R.raw.sfx_select, R.raw.sfx_success, R.raw.sfx_fail,
-            R.raw.sfx_timeout, R.raw.sfx_level_complete, R.raw.sfx_chapter_complete,
-            R.raw.sfx_unlock, R.raw.sfx_achievement, R.raw.sfx_final_victory
-        ).forEach { id -> sounds[id] = soundPool!!.load(context, id, 1) }
-    }
+            .setAudioAttributes(attributes)
+            .build()
 
-    fun setMusicEnabled(value: Boolean) {
-        musicEnabled = value
-        if (value) startMusic() else pauseMusic()
+        initialized = true
     }
-    fun setSfxEnabled(value: Boolean) { sfxEnabled = value }
-    fun setMusicVolume(value: Float) {
-        musicVolume = value.coerceIn(0f, 1f)
-        music?.setVolume(musicVolume, musicVolume)
-    }
-    fun setSfxVolume(value: Float) { sfxVolume = value.coerceIn(0f, 1f) }
 
     fun startMusic() {
+        if (!initialized) init()
         if (!musicEnabled) return
-        if (music == null) {
-            music = MediaPlayer.create(context, R.raw.mind_ambient)?.apply {
+
+        if (mediaPlayer == null) {
+            mediaPlayer = MediaPlayer.create(context, R.raw.mind_ambient)?.apply {
                 isLooping = true
                 setVolume(musicVolume, musicVolume)
             }
         }
-        music?.start()
-    }
-    fun pauseMusic() { if (music?.isPlaying == true) music?.pause() }
-    fun resumeMusic() { if (musicEnabled) music?.start() }
 
-    fun play(resId: Int) {
-        if (!sfxEnabled) return
-        val sid = sounds[resId] ?: run {
-            val loaded = soundPool?.load(context, resId, 1) ?: return
-            sounds[resId] = loaded
-            loaded
+        mediaPlayer?.let {
+            if (!it.isPlaying) it.start()
         }
-        soundPool?.play(sid, sfxVolume, sfxVolume, 1, 0, 1f)
+    }
+
+    fun pauseMusic() {
+        mediaPlayer?.let {
+            if (it.isPlaying) it.pause()
+        }
+    }
+
+    fun resumeMusic() {
+        if (!musicEnabled) return
+        startMusic()
+    }
+
+    fun setMusicVolume(value: Float) {
+        musicVolume = value.coerceIn(0f, 1f)
+        mediaPlayer?.setVolume(musicVolume, musicVolume)
+    }
+
+    fun setSfxVolume(value: Float) {
+        sfxVolume = value.coerceIn(0f, 1f)
+    }
+
+    /*
+     * The property musicEnabled already generates a JVM setter named
+     * setMusicEnabled(Boolean). Give this convenience method another JVM name
+     * to avoid a Platform declaration clash while keeping MainActivity API.
+     */
+    @JvmName("setMusicEnabledExplicit")
+    fun setMusicEnabled(value: Boolean) {
+        musicEnabled = value
+    }
+
+    @JvmName("setSfxEnabledExplicit")
+    fun setSfxEnabled(value: Boolean) {
+        sfxEnabled = value
+    }
+
+    fun play(resourceId: Int) {
+        if (!initialized || !sfxEnabled) return
+
+        val pool = soundPool ?: return
+        val soundId = soundIds[resourceId] ?: run {
+            val id = pool.load(context, resourceId, 1)
+            soundIds[resourceId] = id
+            id
+        }
+
+        pool.play(soundId, sfxVolume, sfxVolume, 1, 0, 1f)
     }
 
     fun release() {
-        music?.release(); music = null
-        soundPool?.release(); soundPool = null
-        sounds.clear()
+        mediaPlayer?.let {
+            try {
+                it.stop()
+            } catch (_: IllegalStateException) {
+            }
+            it.release()
+        }
+        mediaPlayer = null
+
+        soundPool?.release()
+        soundPool = null
+        soundIds.clear()
+        initialized = false
     }
 }
