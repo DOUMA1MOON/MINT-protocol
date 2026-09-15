@@ -453,7 +453,7 @@ class MainActivity : AppCompatActivity() {
                             setOnClickListener { if (unlocked) repository.getTask(id)?.let { task(it) } }
                         })
                     }
-                    content.addView(rowLayout)
+                    addView(rowLayout)
                 }
             }
             r.addView(card(content))
